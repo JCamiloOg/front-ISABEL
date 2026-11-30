@@ -167,7 +167,7 @@ export const ProductCreateModal: React.FC<ProductCreateModalProps> = ({
       title="Nuevo Producto"
       description="Registra un nuevo modelo de calzado, precios y variantes opcionales de color, imágenes y tallas."
       icon={faPlus}
-      size="lg"
+      size="xl"
       footer={
         <div className="flex w-full items-center justify-between sm:justify-end gap-3">
           <Button
