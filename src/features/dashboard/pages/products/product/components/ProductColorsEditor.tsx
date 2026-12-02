@@ -1,5 +1,7 @@
 import React from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faCheck,
   faImage,
   faPalette,
   faPlus,
@@ -8,7 +10,6 @@ import {
 
 import { Button } from "../../../../../../shared/components/Button";
 import { Input } from "../../../../../../shared/components/Inputs/Input";
-import { Select } from "../../../../../../shared/components/Inputs/Select";
 import type {
   ColorRecord,
   DraftColorBlock,
@@ -31,11 +32,14 @@ export const ProductColorsEditor: React.FC<ProductColorsEditorProps> = ({
   colors,
   sizes,
   title = "Variantes de Color, Imágenes y Tallas",
-  subtitle = "Agrega colores, múltiples URLs de imagen por color y sus tallas con stock",
+  subtitle = "Selecciona colores, agrega sus imágenes y marca las tallas disponibles",
 }) => {
   const handleAddColorBlock = () => {
-    const defaultColor = colors[0] ? String(colors[0].id) : "";
+    const usedColorIds = new Set(colorBlocks.map((b) => b.colorId));
+    const nextColor = colors.find((c) => !usedColorIds.has(String(c.id))) || colors[0];
+    const defaultColor = nextColor ? String(nextColor.id) : "";
     const defaultSize = sizes[0] ? String(sizes[0].id) : "";
+
     onChange((prev) => [
       ...prev,
       {
@@ -90,36 +94,28 @@ export const ProductColorsEditor: React.FC<ProductColorsEditorProps> = ({
     );
   };
 
-  const handleAddSize = (colorIndex: number) => {
-    const defaultSize = sizes[0] ? String(sizes[0].id) : "";
+  const handleToggleSize = (colorIndex: number, sizeId: string) => {
     onChange((prev) =>
-      prev.map((block, idx) =>
-        idx === colorIndex
-          ? {
-              ...block,
-              sizes: [
-                ...block.sizes,
-                { sizeId: defaultSize, currentStock: "0", discount: "0" },
-              ],
-            }
-          : block
-      )
-    );
-  };
-
-  const handleRemoveSize = (colorIndex: number, sizeIndex: number) => {
-    onChange((prev) =>
-      prev.map((block, idx) =>
-        idx === colorIndex
-          ? { ...block, sizes: block.sizes.filter((_, sIdx) => sIdx !== sizeIndex) }
-          : block
-      )
+      prev.map((block, idx) => {
+        if (idx !== colorIndex) return block;
+        const exists = block.sizes.some((s) => s.sizeId === sizeId);
+        if (exists) {
+          return {
+            ...block,
+            sizes: block.sizes.filter((s) => s.sizeId !== sizeId),
+          };
+        }
+        return {
+          ...block,
+          sizes: [...block.sizes, { sizeId, currentStock: "0", discount: "0" }],
+        };
+      })
     );
   };
 
   const handleSizeChange = (
     colorIndex: number,
-    sizeIndex: number,
+    sizeId: string,
     field: keyof DraftSizeVariant,
     value: string
   ) => {
@@ -128,8 +124,8 @@ export const ProductColorsEditor: React.FC<ProductColorsEditorProps> = ({
         idx === colorIndex
           ? {
               ...block,
-              sizes: block.sizes.map((sz, sIdx) =>
-                sIdx === sizeIndex ? { ...sz, [field]: value } : sz
+              sizes: block.sizes.map((sz) =>
+                sz.sizeId === sizeId ? { ...sz, [field]: value } : sz
               ),
             }
           : block
@@ -138,204 +134,273 @@ export const ProductColorsEditor: React.FC<ProductColorsEditorProps> = ({
   };
 
   return (
-    <div className="space-y-3 rounded-2xl border border-app-border bg-app-surface-alt/50 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-app-text block">
-            {title}
-          </span>
-          <p className="text-[11px] text-app-muted">{subtitle}</p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="flex size-8 items-center justify-center rounded-lg bg-brand-royal/10 text-brand-royal dark:text-brand-sky">
+            <FontAwesomeIcon icon={faPalette} className="text-sm" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-app-text">{title}</h3>
+            <p className="text-[11px] text-app-muted">{subtitle}</p>
+          </div>
         </div>
+
         <Button
           type="button"
-          variant="ghost"
           size="sm"
+          variant="outline"
           icon={faPlus}
+          disabled={colorBlocks.length >= colors.length && colors.length > 0}
           onClick={handleAddColorBlock}
-          disabled={colors.length === 0}
         >
-          Agregar Color
+          Agregar color
         </Button>
       </div>
 
-      {colorBlocks.length > 0 && (
-        <div className="space-y-3">
-          {colorBlocks.map((block, cIdx) => (
-            <div
-              key={`color-block-${cIdx}`}
-              className="rounded-xl border border-app-border bg-app-surface p-3.5 space-y-3"
-            >
-              {/* Selección de Color */}
-              <div className="flex items-end gap-2.5">
-                <div className="flex-1 min-w-0">
-                  <Select
-                    label="Color"
-                    size="sm"
-                    value={block.colorId}
-                    onChange={(e) => handleColorIdChange(cIdx, e.target.value)}
-                    iconLeft={faPalette}
-                    options={colors.map((c) => ({
-                      value: String(c.id),
-                      label: `${c.color} (${c.hex})`,
-                    }))}
-                  />
-                </div>
+      {colorBlocks.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-app-border bg-app-surface-alt/30 p-6 text-center text-xs text-app-muted">
+          No has agregado colores todavía. Haz clic en <strong>Agregar color</strong> para configurar sus tallas e imágenes.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {colorBlocks.map((block, colorIndex) => {
+            const selectedColorObj = colors.find((c) => String(c.id) === block.colorId);
+            const usedOtherColors = new Set(
+              colorBlocks.filter((_, i) => i !== colorIndex).map((b) => b.colorId)
+            );
 
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  icon={faTrash}
-                  onClick={() => handleRemoveColorBlock(cIdx)}
-                  className="shrink-0 h-8.5 text-rose-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30"
-                  title="Quitar color"
-                />
-              </div>
+            return (
+              <div
+                key={colorIndex}
+                className="rounded-2xl border border-app-border bg-app-surface-alt/30 p-4 space-y-4"
+              >
+                {/* Cabecera del Color */}
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-app-border/70">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="size-4 rounded-full border border-app-border shadow-2xs shrink-0"
+                      style={{ backgroundColor: selectedColorObj?.hex || "#94a3b8" }}
+                    />
+                    <span className="text-xs font-bold text-app-text">
+                      Color #{colorIndex + 1}
+                      {selectedColorObj ? ` — ${selectedColorObj.color}` : ""}
+                    </span>
+                  </div>
 
-              {/* Imágenes del Color (múltiples URLs) */}
-              <div className="space-y-2 border-t border-app-border/60 pt-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-app-muted">
-                    Imágenes del Color ({block.images.length})
-                  </span>
                   <Button
                     type="button"
-                    variant="ghost"
                     size="sm"
-                    icon={faPlus}
-                    onClick={() => handleAddImage(cIdx)}
+                    variant="ghost"
+                    icon={faTrash}
+                    onClick={() => handleRemoveColorBlock(colorIndex)}
+                    className="text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                   >
-                    Imagen
+                    Quitar
                   </Button>
                 </div>
 
-                {block.images.length === 0 ? (
-                  <p className="text-[11px] text-app-muted">
-                    Sin URLs de imagen para este color.
-                  </p>
-                ) : (
+                {/* Selector de Color estilo píldora (igual a PurchaseFormModal) */}
+                <div className="space-y-2">
+                  <span className="block text-[11px] font-semibold text-app-muted">
+                    Selecciona el color:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {colors.map((c) => {
+                      const cId = String(c.id);
+                      const isActive = block.colorId === cId;
+                      const isUsedElsewhere = usedOtherColors.has(cId);
+
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          disabled={isUsedElsewhere}
+                          onClick={() => handleColorIdChange(colorIndex, cId)}
+                          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all duration-150 ${
+                            isActive
+                              ? "bg-brand-royal text-white shadow-xs ring-2 ring-brand-royal/30 font-bold cursor-pointer"
+                              : isUsedElsewhere
+                              ? "border border-app-border/50 bg-app-surface-alt/40 text-app-muted/50 cursor-not-allowed opacity-50"
+                              : "border border-app-border bg-app-surface text-app-text hover:border-brand-royal/40 cursor-pointer"
+                          }`}
+                        >
+                          <span
+                            className="size-3 rounded-full border border-black/15 shrink-0"
+                            style={{ backgroundColor: c.hex || "#94a3b8" }}
+                          />
+                          <span>{c.color}</span>
+                          {isActive && <FontAwesomeIcon icon={faCheck} className="text-[10px]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Selector de Tallas estilo píldora (igual a PurchaseFormModal) */}
+                <div className="space-y-2 pt-2 border-t border-app-border/60">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-app-muted">
+                      Tallas disponibles para{" "}
+                      <span className="text-brand-royal dark:text-brand-sky font-bold">
+                        {selectedColorObj?.color || "este color"}
+                      </span>
+                      :
+                    </span>
+                    <span className="text-[11px] text-app-muted">
+                      Haz clic para marcar o desmarcar tallas
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {sizes.map((sz) => {
+                      const sId = String(sz.id);
+                      const isVariantActive = block.sizes.some((s) => s.sizeId === sId);
+
+                      return (
+                        <button
+                          key={sz.id}
+                          type="button"
+                          onClick={() => handleToggleSize(colorIndex, sId)}
+                          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-150 cursor-pointer ${
+                            isVariantActive
+                              ? "bg-brand-royal text-white shadow-xs ring-2 ring-brand-royal/30 font-bold"
+                              : "border border-app-border bg-app-surface text-app-text hover:border-brand-royal/40"
+                          }`}
+                        >
+                          <span>Talla {sz.sizeNumber}</span>
+                          {isVariantActive && (
+                            <FontAwesomeIcon icon={faCheck} className="text-[10px]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Sub-tabla compacta para Stock y Descuento de las tallas marcadas */}
+                  {block.sizes.length > 0 && (
+                    <div className="rounded-xl border border-app-border bg-app-surface overflow-hidden shadow-2xs mt-3">
+                      <div className="flex items-center justify-between px-4 py-2 bg-app-surface-alt/75 border-b border-app-border text-xs">
+                        <span className="font-bold text-app-text">
+                          Stock y Descuento por Talla
+                        </span>
+                        <span className="text-app-muted text-[11px]">
+                          {block.sizes.length}{" "}
+                          {block.sizes.length === 1 ? "talla seleccionada" : "tallas seleccionadas"}
+                        </span>
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="border-b border-app-border/70 text-app-muted uppercase font-bold text-[10px] tracking-wider bg-app-surface-alt/30">
+                              <th className="py-2 px-3 w-24">Talla</th>
+                              <th className="py-2 px-3 text-center">Stock Inicial</th>
+                              <th className="py-2 px-3 text-center">Descuento (%)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-app-border/60">
+                            {block.sizes.map((sz) => {
+                              const sizeObj = sizes.find((s) => String(s.id) === sz.sizeId);
+                              return (
+                                <tr
+                                  key={sz.sizeId}
+                                  className="hover:bg-app-surface-alt/40 transition-colors"
+                                >
+                                  <td className="py-2 px-3">
+                                    <span className="inline-block rounded-md border border-app-border bg-app-surface-alt px-2.5 py-1 text-xs font-bold text-app-text">
+                                      {sizeObj?.sizeNumber || sz.sizeId}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-3 text-center">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={sz.currentStock}
+                                      onChange={(e) =>
+                                        handleSizeChange(
+                                          colorIndex,
+                                          sz.sizeId,
+                                          "currentStock",
+                                          e.target.value
+                                        )
+                                      }
+                                      className="w-24 rounded-lg border border-app-border bg-app-surface py-1 px-2 text-center text-xs font-bold text-app-text outline-none focus:border-brand-royal"
+                                    />
+                                  </td>
+                                  <td className="py-2 px-3 text-center">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      max="100"
+                                      value={sz.discount}
+                                      onChange={(e) =>
+                                        handleSizeChange(
+                                          colorIndex,
+                                          sz.sizeId,
+                                          "discount",
+                                          e.target.value
+                                        )
+                                      }
+                                      className="w-24 rounded-lg border border-app-border bg-app-surface py-1 px-2 text-center text-xs font-semibold text-app-text outline-none focus:border-brand-royal"
+                                    />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* URLs de Imágenes */}
+                <div className="space-y-2 pt-2 border-t border-app-border/60">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-app-muted flex items-center gap-1.5">
+                      <FontAwesomeIcon icon={faImage} />
+                      Imágenes del color
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      icon={faPlus}
+                      onClick={() => handleAddImage(colorIndex)}
+                    >
+                      Añadir URL
+                    </Button>
+                  </div>
+
                   <div className="space-y-2">
-                    {block.images.map((imgUrl, imgIdx) => (
-                      <div
-                        key={`img-${cIdx}-${imgIdx}`}
-                        className="flex items-center gap-2.5"
-                      >
-                        {imgUrl.trim() && (
-                          <img
-                            src={imgUrl.trim()}
-                            alt={`Color ${cIdx + 1} imagen ${imgIdx + 1}`}
-                            onError={(e) => {
-                              e.currentTarget.src = "/shoesGreenSplash.jpg";
-                            }}
-                            className="size-8.5 shrink-0 rounded-lg object-cover border border-app-border bg-app-surface-alt"
+                    {block.images.map((url, imgIndex) => (
+                      <div key={imgIndex} className="flex items-center gap-2">
+                        <Input
+                          placeholder="https://..."
+                          value={url}
+                          onChange={(e) =>
+                            handleImageChange(colorIndex, imgIndex, e.target.value)
+                          }
+                          size="sm"
+                        />
+                        {block.images.length > 1 && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            icon={faTrash}
+                            onClick={() => handleRemoveImage(colorIndex, imgIndex)}
+                            className="text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 shrink-0"
                           />
                         )}
-                        <div className="flex-1 min-w-0">
-                          <Input
-                            size="sm"
-                            type="text"
-                            maxLength={255}
-                            value={imgUrl}
-                            onChange={(e) =>
-                              handleImageChange(cIdx, imgIdx, e.target.value)
-                            }
-                            placeholder={`URL imagen ${imgIdx + 1} (https://...)`}
-                            iconLeft={faImage}
-                          />
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          icon={faTrash}
-                          onClick={() => handleRemoveImage(cIdx, imgIdx)}
-                          className="shrink-0 h-8.5 text-rose-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30"
-                          title="Quitar imagen"
-                        />
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
-
-              {/* Tallas y Stock */}
-              <div className="space-y-2.5 border-t border-app-border/60 pt-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-app-muted">
-                    Tallas y Stock
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    icon={faPlus}
-                    onClick={() => handleAddSize(cIdx)}
-                    disabled={sizes.length === 0}
-                  >
-                    Talla
-                  </Button>
                 </div>
-
-                {block.sizes.map((sz, sIdx) => (
-                  <div
-                    key={`size-${cIdx}-${sIdx}`}
-                    className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_96px_96px_auto] gap-2.5 items-end"
-                  >
-                    <div className="min-w-0">
-                      <Select
-                        label={sIdx === 0 ? "Talla" : undefined}
-                        size="sm"
-                        value={sz.sizeId}
-                        onChange={(e) =>
-                          handleSizeChange(cIdx, sIdx, "sizeId", e.target.value)
-                        }
-                        options={sizes.map((item) => ({
-                          value: String(item.id),
-                          label: `${item.sizeNumber} (${item.internationalSize}) · ${item.gender}`,
-                        }))}
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <Input
-                        label={sIdx === 0 ? "Stock" : undefined}
-                        size="sm"
-                        type="number"
-                        min="0"
-                        value={sz.currentStock}
-                        onChange={(e) =>
-                          handleSizeChange(cIdx, sIdx, "currentStock", e.target.value)
-                        }
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <Input
-                        label={sIdx === 0 ? "Desc. %" : undefined}
-                        size="sm"
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={sz.discount}
-                        onChange={(e) =>
-                          handleSizeChange(cIdx, sIdx, "discount", e.target.value)
-                        }
-                      />
-                    </div>
-                    <div className="flex justify-end">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        icon={faTrash}
-                        onClick={() => handleRemoveSize(cIdx, sIdx)}
-                        className="shrink-0 h-8.5 text-rose-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 hover:border-rose-500/30"
-                        title="Quitar talla"
-                      />
-                    </div>
-                  </div>
-                ))}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
