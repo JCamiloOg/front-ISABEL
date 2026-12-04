@@ -82,7 +82,7 @@ export function SaleDetailModal({
   const vatPct = Number(sale?.vat) || 0;
   const vatAmount = taxableBase * (vatPct / 100);
   const grandTotal = taxableBase + vatAmount;
-
+//comentario para saber si funciono
   const totalPaid =
     sale?.payments?.reduce((acc, p) => acc + (Number(p.amount) || 0), 0) || 0;
   const pendingBalance = Math.max(0, grandTotal - totalPaid);
@@ -343,3 +343,4 @@ export function SaleDetailModal({
     </Modal>
   );
 }
+
