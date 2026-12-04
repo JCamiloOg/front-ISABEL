@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faPlus,
@@ -12,10 +12,16 @@ import {
   faRulerCombined,
   faPalette,
   faMoneyBillWave,
+  faLayerGroup,
+  faShoePrints,
+  faCheck,
 } from "@fortawesome/free-solid-svg-icons";
 import Modal from "../../../../../shared/components/Modal";
 import { Input } from "../../../../../shared/components/Inputs/Input";
 import { Select } from "../../../../../shared/components/Inputs/Select";
+import SelectBySearch, {
+  type SelectBySearchOption,
+} from "../../../../../shared/components/Inputs/SelectBySearch";
 import { Button } from "../../../../../shared/components/Button";
 import { Toast } from "../../../../../shared/utils/alerts";
 import {
@@ -30,7 +36,6 @@ import {
 
 interface FlattenedVariantOption {
   variantId: number;
-  label: string;
   productName: string;
   sku?: string | null;
   colorName: string;
@@ -40,6 +45,9 @@ interface FlattenedVariantOption {
   unitPrice: number;
   currentStock: number;
 }
+
+type SaleProductColor = NonNullable<ProductForSaleItem["productColors"]>[number];
+type SaleProductVariant = NonNullable<SaleProductColor["productVariants"]>[number];
 
 interface SaleFormModalProps {
   isOpen: boolean;
@@ -77,9 +85,20 @@ export function SaleFormModal({
   const [initialAmount, setInitialAmount] = useState<string>("");
   const [paymentNotes, setPaymentNotes] = useState<string>("");
 
-  // Selector de producto
-  const [selectedVariantId, setSelectedVariantId] = useState<string>("");
-  const [quantityToAdd, setQuantityToAdd] = useState<string>("1");
+  // Selector interactivo tipo Compras (Producto -> Color -> Tallas con stock)
+  const [productOptions, setProductOptions] = useState<
+    SelectBySearchOption<ProductForSaleItem>[]
+  >([]);
+  const [isSearchingProducts, setIsSearchingProducts] = useState<boolean>(false);
+  const productDebounceTimer = useRef<number | null>(null);
+
+  const [selectedProduct, setSelectedProduct] = useState<ProductForSaleItem | null>(null);
+  const [selectedColor, setSelectedColor] = useState<SaleProductColor | null>(null);
+  const [selectedVariants, setSelectedVariants] = useState<
+    Record<number, { quantity: number; unitPrice: number }>
+  >({});
+
+  // Carrito definitivo
   const [cartItems, setCartItems] = useState<
     { variantId: number; quantity: number; unitPrice: number }[]
   >([]);
@@ -92,9 +111,9 @@ export function SaleFormModal({
       maximumFractionDigits: 0,
     }).format(amount);
 
-  // Aplanar productos -> colores -> tallas con stock > 0
-  const availableVariants = useMemo<FlattenedVariantOption[]>(() => {
-    const list: FlattenedVariantOption[] = [];
+  // Mapa rápido de metadatos por variantId para la tabla inferior
+  const variantMetadataMap = useMemo(() => {
+    const map = new Map<number, FlattenedVariantOption>();
     for (const prod of products) {
       const basePrice = Number(prod.salePrice) || 0;
       for (const pc of prod.productColors || []) {
@@ -104,29 +123,88 @@ export function SaleFormModal({
           null;
 
         for (const v of pc.productVariants || []) {
-          if (v.currentStock > 0) {
-            list.push({
-              variantId: v.id,
-              productName: prod.name,
-              sku: prod.sku,
-              colorName: pc.color?.name || "",
-              colorHex: pc.color?.hex,
-              sizeNumber: v.size?.sizeNumber || "",
-              imageUrl: refImage,
-              unitPrice: basePrice,
-              currentStock: v.currentStock,
-              label: `${prod.name} (${pc.color?.name || "Único"} · Talla ${
-                v.size?.sizeNumber || "-"
-              }) — ${formatCurrency(basePrice)} [Stock: ${v.currentStock}]`,
-            });
-          }
+          map.set(v.id, {
+            variantId: v.id,
+            productName: prod.name,
+            sku: prod.sku,
+            colorName: pc.color?.name || "",
+            colorHex: pc.color?.hex,
+            sizeNumber: v.size?.sizeNumber || "",
+            imageUrl: refImage,
+            unitPrice: basePrice,
+            currentStock: v.currentStock,
+          });
         }
       }
     }
-    return list;
+    return map;
   }, [products]);
 
-  // Cargar clientes y productos desde GET /sales/customers y GET /sales/products al abrir
+  const mapProductsToOptions = useCallback(
+    (prodsList: ProductForSaleItem[]): SelectBySearchOption<ProductForSaleItem>[] => {
+      return prodsList.map((prod) => {
+        const price = Number(prod.salePrice) || 0;
+        const formattedPrice = price
+          ? ` — ${new Intl.NumberFormat("es-CO", {
+              style: "currency",
+              currency: "COP",
+              maximumFractionDigits: 0,
+            }).format(price)}`
+          : "";
+        const totalStock = (prod.productColors || []).reduce(
+          (sumColors, pc) =>
+            sumColors +
+            (pc.productVariants || []).reduce(
+              (sumVars, v) => sumVars + (v.currentStock || 0),
+              0
+            ),
+          0
+        );
+
+        return {
+          value: prod.id,
+          label: `${prod.name}${formattedPrice}`,
+          sublabel: `SKU: ${prod.sku || "N/A"} • Stock total: ${totalStock} und.`,
+          raw: prod,
+        };
+      });
+    },
+    []
+  );
+
+  // Búsqueda de productos vía API (con caché local para la tabla inferior)
+  const handleProductSearch = useCallback(
+    (search: string) => {
+      if (productDebounceTimer.current) clearTimeout(productDebounceTimer.current);
+
+      productDebounceTimer.current = window.setTimeout(async () => {
+        try {
+          setIsSearchingProducts(true);
+          const response = await getProductsForSale(search);
+          const prodsList: ProductForSaleItem[] = response.data?.products || [];
+
+          setProducts((prev) => {
+            const merged = new Map<number, ProductForSaleItem>();
+            prev.forEach((p) => merged.set(p.id, p));
+            prodsList.forEach((p) => merged.set(p.id, p));
+            return Array.from(merged.values());
+          });
+
+          setProductOptions(mapProductsToOptions(prodsList));
+        } catch {
+          Toast.fire({
+            icon: "error",
+            title: "Error al buscar productos disponibles.",
+          });
+        } finally {
+          setIsSearchingProducts(false);
+        }
+      }, 300);
+    },
+    [mapProductsToOptions]
+  );
+
+  // Cargar clientes y productos al abrir
   useEffect(() => {
     if (!isOpen) return;
 
@@ -142,6 +220,7 @@ export function SaleFormModal({
 
         setCustomers(loadedCustomers);
         setProducts(loadedProducts);
+        setProductOptions(mapProductsToOptions(loadedProducts));
         setCustomerId(loadedCustomers[0]?.identityDocument || "");
         setSellerId(defaultSellerId || loadedCustomers[0]?.identityDocument || "");
       } catch {
@@ -161,55 +240,156 @@ export function SaleFormModal({
     setPaymentMethodId(paymentMethods[0] ? String(paymentMethods[0].id) : "");
     setInitialAmount("");
     setPaymentNotes("");
-    setSelectedVariantId("");
-    setQuantityToAdd("1");
+    setSelectedProduct(null);
+    setSelectedColor(null);
+    setSelectedVariants({});
     setCartItems([]);
 
     loadCatalogs();
-  }, [isOpen, cashRegisters, paymentMethods, defaultSellerId]);
 
-  useEffect(() => {
-    if (availableVariants.length > 0 && !selectedVariantId) {
-      setSelectedVariantId(String(availableVariants[0].variantId));
+    return () => {
+      if (productDebounceTimer.current) clearTimeout(productDebounceTimer.current);
+    };
+  }, [isOpen, cashRegisters, paymentMethods, defaultSellerId, mapProductsToOptions]);
+
+  // Selección de Producto en SelectBySearch
+  const handleSelectProduct = (option?: SelectBySearchOption<ProductForSaleItem>) => {
+    const prod = option?.raw || null;
+    setSelectedProduct(prod);
+
+    const colors = prod?.productColors || [];
+    // Priorizar el primer color que tenga al menos 1 talla con stock > 0
+    const firstColorWithStock =
+      colors.find((c) => (c.productVariants || []).some((v) => v.currentStock > 0)) ||
+      colors[0] ||
+      null;
+
+    setSelectedColor(firstColorWithStock);
+
+    if (firstColorWithStock) {
+      const firstAvailableVar = (firstColorWithStock.productVariants || []).find(
+        (v) => v.currentStock > 0
+      );
+      if (firstAvailableVar) {
+        const basePrice = Number(prod?.salePrice) || 0;
+        setSelectedVariants({
+          [firstAvailableVar.id]: { quantity: 1, unitPrice: basePrice },
+        });
+        return;
+      }
     }
-  }, [availableVariants, selectedVariantId]);
+    setSelectedVariants({});
+  };
 
-  const handleAddItem = () => {
-    const vId = Number(selectedVariantId);
-    const qty = Number(quantityToAdd);
-
-    if (!vId || qty <= 0) {
-      Toast.fire({ icon: "warning", title: "Selecciona una referencia y cantidad válida." });
-      return;
+  // Selección de Color
+  const handleSelectColor = (color: SaleProductColor) => {
+    setSelectedColor(color);
+    const firstAvailableVar = (color.productVariants || []).find(
+      (v) => v.currentStock > 0
+    );
+    if (firstAvailableVar) {
+      const basePrice = Number(selectedProduct?.salePrice) || 0;
+      setSelectedVariants({
+        [firstAvailableVar.id]: { quantity: 1, unitPrice: basePrice },
+      });
+    } else {
+      setSelectedVariants({});
     }
+  };
 
-    const variantObj = availableVariants.find((v) => v.variantId === vId);
-    if (!variantObj) return;
-
-    const existingIdx = cartItems.findIndex((i) => i.variantId === vId);
-    const currentQty = existingIdx >= 0 ? cartItems[existingIdx].quantity : 0;
-
-    if (currentQty + qty > variantObj.currentStock) {
+  // Toggle de Talla (solo permite seleccionar si currentStock > 0)
+  const handleToggleVariant = (variant: SaleProductVariant) => {
+    if (variant.currentStock <= 0) {
       Toast.fire({
         icon: "warning",
-        title: `Stock insuficiente. Disponible: ${variantObj.currentStock} unidades.`,
+        title: "Esta talla no tiene existencias disponibles.",
       });
       return;
     }
 
-    if (existingIdx >= 0) {
-      setCartItems((prev) =>
-        prev.map((item, idx) =>
-          idx === existingIdx ? { ...item, quantity: item.quantity + qty } : item
-        )
-      );
-    } else {
-      setCartItems((prev) => [
-        ...prev,
-        { variantId: vId, quantity: qty, unitPrice: variantObj.unitPrice },
-      ]);
+    setSelectedVariants((prev) => {
+      const copy = { ...prev };
+      if (copy[variant.id]) {
+        delete copy[variant.id];
+      } else {
+        const basePrice = Number(selectedProduct?.salePrice) || 0;
+        copy[variant.id] = { quantity: 1, unitPrice: basePrice };
+      }
+      return copy;
+    });
+  };
+
+  // Cambiar cantidad en la mini-tabla respetando el stock máximo
+  const handleVariantQuantityChange = (
+    variantId: number,
+    rawVal: number,
+    maxStock: number
+  ) => {
+    const clamped = Math.min(maxStock, Math.max(1, rawVal || 1));
+    setSelectedVariants((prev) => ({
+      ...prev,
+      [variantId]: {
+        ...prev[variantId],
+        quantity: clamped,
+      },
+    }));
+  };
+
+  // Agregar todas las tallas seleccionadas al carrito
+  const handleAddSelectedToCart = () => {
+    if (!selectedProduct || !selectedColor) return;
+
+    const entries = Object.entries(selectedVariants);
+    if (entries.length === 0) {
+      Toast.fire({
+        icon: "warning",
+        title: "Selecciona al menos una talla para agregar a la venta.",
+      });
+      return;
     }
-    setQuantityToAdd("1");
+
+    // Validar stock acumulado (carrito + nuevo ingreso) antes de mutar estado
+    for (const [varIdStr, cfg] of entries) {
+      const vId = Number(varIdStr);
+      const variantObj = (selectedColor.productVariants || []).find((v) => v.id === vId);
+      if (!variantObj) continue;
+
+      const existing = cartItems.find((i) => i.variantId === vId);
+      const currentQty = existing ? existing.quantity : 0;
+
+      if (currentQty + cfg.quantity > variantObj.currentStock) {
+        Toast.fire({
+          icon: "warning",
+          title: `Stock insuficiente en Talla ${
+            variantObj.size?.sizeNumber || vId
+          }. Disponible: ${variantObj.currentStock} und.`,
+        });
+        return;
+      }
+    }
+
+    setCartItems((prev) => {
+      const updated = [...prev];
+      for (const [varIdStr, cfg] of entries) {
+        const vId = Number(varIdStr);
+        const idx = updated.findIndex((i) => i.variantId === vId);
+        if (idx >= 0) {
+          updated[idx] = {
+            ...updated[idx],
+            quantity: updated[idx].quantity + cfg.quantity,
+          };
+        } else {
+          updated.push({
+            variantId: vId,
+            quantity: cfg.quantity,
+            unitPrice: cfg.unitPrice,
+          });
+        }
+      }
+      return updated;
+    });
+
+    setSelectedVariants({});
   };
 
   const handleRemoveItem = (variantId: number) => {
@@ -299,6 +479,12 @@ export function SaleFormModal({
     await onSubmit(payload);
   };
 
+  // Listados derivados del selector interactivo
+  const availableColors = selectedProduct?.productColors || [];
+  const availableVariants = selectedColor?.productVariants || [];
+  const selectedVariantKeys = Object.keys(selectedVariants).map(Number);
+  const selectedCount = selectedVariantKeys.length;
+
   return (
     <Modal
       isOpen={isOpen}
@@ -327,7 +513,7 @@ export function SaleFormModal({
       }
     >
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Fila superior: Modalidad + Canal + Estado resultante (igual a SaleDetailModal) */}
+        {/* Fila superior: Modalidad + Canal + Estado resultante */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-app-surface-alt/70 border border-app-border">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-app-muted">
@@ -487,71 +673,278 @@ export function SaleFormModal({
           </div>
         </div>
 
-        {/* Sección de Selección y Tabla de Artículos (mismo estilo que SaleDetailModal) */}
-        <div className="rounded-2xl border border-app-border bg-app-surface overflow-hidden shadow-xs">
-          <div className="p-4 border-b border-app-border/70 bg-app-surface-alt/20 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="flex size-7 items-center justify-center rounded-lg bg-brand-royal/10 text-brand-royal dark:bg-brand-sky/15 dark:text-brand-sky text-xs">
-                  <FontAwesomeIcon icon={faCashRegister} />
-                </span>
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-app-text">
-                    Artículos de la Venta ({cartItems.length})
-                  </h4>
-                  <p className="text-[11px] text-app-muted">
-                    Selecciona referencias con stock disponible para agregar a la factura
-                  </p>
-                </div>
+        {/* Sección Interactiva de Selección de Productos, Colores y Tallas (Estilo Compras) */}
+        <div className="rounded-2xl border border-app-border bg-app-surface shadow-xs transition-all">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-app-border/70 bg-app-surface-alt/40 px-5 py-3 rounded-t-2xl">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-6 items-center justify-center rounded-lg bg-brand-royal/10 text-brand-royal dark:bg-brand-sky/15 dark:text-brand-sky text-xs">
+                <FontAwesomeIcon icon={faLayerGroup} />
+              </span>
+              <span className="text-xs font-bold tracking-tight text-app-text">
+                Selección de Productos y Tallas en Inventario
+              </span>
+            </div>
+            <span className="text-[11px] text-app-muted">
+              Solo se permiten tallas con existencias disponibles
+            </span>
+          </div>
+
+          <div className="p-5 space-y-4">
+            {/* Fila: Seleccionar Producto y Color Disponible */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-7">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-app-muted mb-1.5 block">
+                  SELECCIONAR PRODUCTO
+                </label>
+                <SelectBySearch<ProductForSaleItem>
+                  placeholder="Seleccionar calzado..."
+                  searchPlaceholder="Escribe para buscar calzado..."
+                  options={productOptions}
+                  value={selectedProduct?.id}
+                  onChange={(_, opt) => handleSelectProduct(opt)}
+                  onSearchChange={handleProductSearch}
+                  isLoading={isSearchingProducts}
+                  iconLeft={faShoePrints}
+                  size="md"
+                />
+              </div>
+
+              <div className="lg:col-span-5">
+                <label className="text-[11px] font-bold tracking-wider text-app-muted mb-1.5 block">
+                  Color Disponible *
+                </label>
+
+                {!selectedProduct ? (
+                  <div className="text-xs text-app-muted italic py-2.5">
+                    Selecciona un producto para ver colores
+                  </div>
+                ) : availableColors.length === 0 ? (
+                  <div className="text-xs text-app-muted italic py-2.5">
+                    Sin colores registrados para este producto
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    {availableColors.map((colorObj) => {
+                      const isColorActive = selectedColor?.id === colorObj.id;
+                      const colorName = colorObj.color?.name || `Color #${colorObj.id}`;
+                      const hex = colorObj.color?.hex;
+                      const hasStockInColor = (colorObj.productVariants || []).some(
+                        (v) => v.currentStock > 0
+                      );
+
+                      return (
+                        <button
+                          key={colorObj.id}
+                          type="button"
+                          onClick={() => handleSelectColor(colorObj)}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-150 cursor-pointer ${
+                            isColorActive
+                              ? "bg-brand-royal text-white shadow-xs dark:bg-brand-royal ring-2 ring-brand-royal/30"
+                              : hasStockInColor
+                              ? "border border-app-border bg-app-surface text-app-text hover:border-brand-royal/40 hover:bg-app-surface-alt"
+                              : "border border-app-border/50 bg-app-surface-alt/40 text-app-muted opacity-60"
+                          }`}
+                        >
+                          {hex && (
+                            <span
+                              className="size-2.5 rounded-full border border-white/30 inline-block shrink-0 shadow-2xs"
+                              style={{ backgroundColor: hex }}
+                            />
+                          )}
+                          <span>{colorName}</span>
+                          {isColorActive && (
+                            <FontAwesomeIcon icon={faCheck} className="text-[10px] ml-0.5" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Barra de selección rápida */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pt-1">
-              <div className="sm:col-span-8">
-                <Select
-                  label="Referencia / Talla con Stock"
-                  value={selectedVariantId}
-                  onChange={(e) => setSelectedVariantId(e.target.value)}
-                  options={
-                    isLoadingCatalogs
-                      ? [{ value: "", label: "Cargando inventario disponible..." }]
-                      : availableVariants.length > 0
-                      ? availableVariants.map((v) => ({
-                          value: String(v.variantId),
-                          label: v.label,
-                        }))
-                      : [{ value: "", label: "No hay variantes con stock disponible" }]
-                  }
-                />
-              </div>
+            {/* Sub-Panel: Tallas Disponibles + Cantidades por Talla */}
+            {selectedProduct && selectedColor && (
+              <div className="rounded-xl border border-app-border/80 bg-app-surface-alt/40 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-app-text">
+                    Tallas disponibles para{" "}
+                    <span className="text-brand-royal dark:text-brand-sky">
+                      {selectedColor.color?.name || "el color seleccionado"}
+                    </span>
+                    :
+                  </span>
+                  <span className="text-[11px] text-app-muted">
+                    Selecciona una o varias tallas con stock para configurar cantidades
+                  </span>
+                </div>
 
-              <div className="sm:col-span-2">
-                <Input
-                  type="number"
-                  label="Cantidad"
-                  min={1}
-                  value={quantityToAdd}
-                  onChange={(e) => setQuantityToAdd(e.target.value)}
-                />
-              </div>
+                {availableVariants.length === 0 ? (
+                  <p className="text-xs text-app-muted italic">
+                    No hay tallas registradas para esta combinación de color.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2.5">
+                    {availableVariants.map((variantObj) => {
+                      const isVariantActive = Boolean(selectedVariants[variantObj.id]);
+                      const sizeNumber = variantObj.size?.sizeNumber || variantObj.id;
+                      const stock = variantObj.currentStock;
+                      const isOutOfStock = stock <= 0;
 
-              <div className="sm:col-span-2">
-                <Button
-                  type="button"
-                  variant="primary"
-                  icon={faPlus}
-                  onClick={handleAddItem}
-                  className="w-full"
-                  disabled={availableVariants.length === 0}
-                >
-                  Añadir
-                </Button>
+                      return (
+                        <button
+                          key={variantObj.id}
+                          type="button"
+                          disabled={isOutOfStock}
+                          onClick={() => handleToggleVariant(variantObj)}
+                          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-150 ${
+                            isOutOfStock
+                              ? "border border-app-border/50 bg-app-surface-alt/40 text-app-muted opacity-50 cursor-not-allowed"
+                              : isVariantActive
+                              ? "bg-brand-royal text-white shadow-xs dark:bg-brand-royal ring-2 ring-brand-royal/30 font-bold cursor-pointer"
+                              : "border border-app-border bg-app-surface text-app-text hover:border-brand-royal/40 hover:bg-app-surface cursor-pointer"
+                          }`}
+                        >
+                          <span>Talla {sizeNumber}</span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
+                              isVariantActive
+                                ? "bg-white/20 text-white font-bold"
+                                : "bg-app-surface-alt text-app-muted"
+                            }`}
+                          >
+                            {stock} disp.
+                          </span>
+                          {isVariantActive && (
+                            <FontAwesomeIcon icon={faCheck} className="text-[10px]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Sub-tabla flotante para configurar cantidades por talla */}
+                {selectedCount > 0 && (
+                  <div className="rounded-xl border border-app-border bg-app-surface overflow-hidden shadow-2xs mt-3">
+                    <div className="flex items-center justify-between px-4 py-2.5 bg-app-surface-alt/75 border-b border-app-border text-xs">
+                      <span className="font-bold text-app-text">
+                        Cantidades por Talla ({selectedProduct.name} -{" "}
+                        {selectedColor.color?.name || "Color seleccionado"})
+                      </span>
+                      <span className="text-app-muted text-[11px]">
+                        {selectedCount}{" "}
+                        {selectedCount === 1
+                          ? "talla seleccionada"
+                          : "tallas seleccionadas"}
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="border-b border-app-border/70 text-app-muted uppercase font-bold text-[10px] tracking-wider bg-app-surface-alt/30">
+                            <th className="py-2.5 px-3 w-20">Talla</th>
+                            <th className="py-2.5 px-3 w-36 text-center">
+                              Cantidad a Vender
+                            </th>
+                            <th className="py-2.5 px-3 w-36 text-right">
+                              Precio Venta
+                            </th>
+                            <th className="py-2.5 px-3 w-32 text-right">Subtotal</th>
+                            <th className="py-2.5 px-3 w-32 text-center">Existencias</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-app-border/60">
+                          {selectedVariantKeys.map((vId) => {
+                            const variantObj = availableVariants.find(
+                              (v) => v.id === vId
+                            );
+                            const cfg = selectedVariants[vId];
+                            const maxStock = variantObj?.currentStock || 1;
+                            const lineSubtotal = (cfg.quantity || 0) * (cfg.unitPrice || 0);
+
+                            return (
+                              <tr
+                                key={vId}
+                                className="hover:bg-app-surface-alt/40 transition-colors"
+                              >
+                                <td className="py-2.5 px-3">
+                                  <span className="inline-block rounded-md border border-app-border bg-app-surface-alt px-2.5 py-1 text-xs font-bold text-app-text">
+                                    {variantObj?.size?.sizeNumber ||
+                                      variantObj?.id ||
+                                      "N/A"}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={maxStock}
+                                    value={cfg.quantity}
+                                    onChange={(e) =>
+                                      handleVariantQuantityChange(
+                                        vId,
+                                        Number(e.target.value),
+                                        maxStock
+                                      )
+                                    }
+                                    className="w-20 rounded-lg border border-app-border bg-app-surface py-1 px-2 text-center text-xs font-bold text-app-text outline-none focus:border-brand-royal"
+                                  />
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-semibold text-app-text font-mono">
+                                  {formatCurrency(cfg.unitPrice)}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-bold text-brand-royal dark:text-brand-sky font-mono">
+                                  {formatCurrency(lineSubtotal)}
+                                </td>
+                                <td className="py-2.5 px-3 text-center text-emerald-600 dark:text-emerald-400 font-semibold text-[11px]">
+                                  {maxStock} unidades disp.
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="p-3 bg-app-surface-alt/30 border-t border-app-border flex justify-end">
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon={faPlus}
+                        onClick={handleAddSelectedToCart}
+                        type="button"
+                        className="shadow-sm"
+                      >
+                        Agregar tallas seleccionadas ({selectedCount}) a la venta
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Tabla Definitiva de Artículos de la Venta */}
+        <div className="rounded-2xl border border-app-border bg-app-surface overflow-hidden shadow-xs">
+          <div className="p-4 border-b border-app-border/70 bg-app-surface-alt/20 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 items-center justify-center rounded-lg bg-brand-royal/10 text-brand-royal dark:bg-brand-sky/15 dark:text-brand-sky text-xs">
+                <FontAwesomeIcon icon={faCashRegister} />
+              </span>
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-app-text">
+                  Artículos de la Venta ({cartItems.length})
+                </h4>
+                <p className="text-[11px] text-app-muted">
+                  Detalle de referencias agregadas a la factura actual
+                </p>
               </div>
             </div>
           </div>
 
-          {/* Tabla idéntica a SaleDetailModal */}
           <div className="overflow-x-auto max-h-64 overflow-y-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10">
@@ -575,9 +968,7 @@ export function SaleFormModal({
                   </tr>
                 ) : (
                   cartItems.map((item, idx) => {
-                    const v = availableVariants.find(
-                      (x) => x.variantId === item.variantId
-                    );
+                    const v = variantMetadataMap.get(item.variantId);
                     const itemSubtotal = item.quantity * item.unitPrice;
 
                     return (
@@ -695,7 +1086,7 @@ export function SaleFormModal({
           </div>
         </div>
 
-        {/* Sección de Pago / Abono en Caja (misma tarjeta estructurada que SaleDetailModal) */}
+        {/* Sección de Pago / Abono en Caja */}
         <div className="rounded-2xl border border-app-border bg-app-surface overflow-hidden shadow-xs">
           <div className="p-4 border-b border-app-border/70 flex items-center justify-between bg-app-surface-alt/20">
             <div className="flex items-center gap-2">
