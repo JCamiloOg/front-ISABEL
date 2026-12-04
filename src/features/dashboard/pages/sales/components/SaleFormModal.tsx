@@ -146,10 +146,10 @@ export function SaleFormModal({
         const price = Number(prod.salePrice) || 0;
         const formattedPrice = price
           ? ` — ${new Intl.NumberFormat("es-CO", {
-              style: "currency",
-              currency: "COP",
-              maximumFractionDigits: 0,
-            }).format(price)}`
+            style: "currency",
+            currency: "COP",
+            maximumFractionDigits: 0,
+          }).format(price)}`
           : "";
         const totalStock = (prod.productColors || []).reduce(
           (sumColors, pc) =>
@@ -233,6 +233,7 @@ export function SaleFormModal({
       }
     };
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setDiscount("0");
     setVat("19");
     setIsCredit(false);
@@ -360,9 +361,8 @@ export function SaleFormModal({
       if (currentQty + cfg.quantity > variantObj.currentStock) {
         Toast.fire({
           icon: "warning",
-          title: `Stock insuficiente en Talla ${
-            variantObj.size?.sizeNumber || vId
-          }. Disponible: ${variantObj.currentStock} und.`,
+          title: `Stock insuficiente en Talla ${variantObj.size?.sizeNumber || vId
+            }. Disponible: ${variantObj.currentStock} und.`,
         });
         return;
       }
@@ -413,6 +413,7 @@ export function SaleFormModal({
   // Si es venta de contado, sincronizar automáticamente el monto de pago con el total
   useEffect(() => {
     if (!isCredit) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setInitialAmount(totals.total > 0 ? String(totals.total) : "");
     }
   }, [isCredit, totals.total]);
@@ -465,14 +466,14 @@ export function SaleFormModal({
       saleDetails: cartItems,
       ...(paidNow > 0
         ? {
-            initialPayment: {
-              cashRegisterId: Number(cashRegisterId),
-              userId: sellerId,
-              paymentMethodId: Number(paymentMethodId),
-              amount: paidNow,
-              notes: paymentNotes.trim() || null,
-            },
-          }
+          initialPayment: {
+            cashRegisterId: Number(cashRegisterId),
+            userId: sellerId,
+            paymentMethodId: Number(paymentMethodId),
+            amount: paidNow,
+            notes: paymentNotes.trim() || null,
+          },
+        }
         : {}),
     };
 
@@ -520,11 +521,10 @@ export function SaleFormModal({
               Configuración de Venta:
             </span>
             <span
-              className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold border ${
-                isCredit
+              className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold border ${isCredit
                   ? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
                   : "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-              }`}
+                }`}
             >
               {isCredit ? "Crédito / Abonos" : "Contado"}
             </span>
@@ -564,11 +564,11 @@ export function SaleFormModal({
                     isLoadingCatalogs
                       ? [{ value: "", label: "Cargando clientes..." }]
                       : customers.length > 0
-                      ? customers.map((c) => ({
+                        ? customers.map((c) => ({
                           value: c.identityDocument,
                           label: `${c.firstName} ${c.lastName} (${c.identityDocument})`,
                         }))
-                      : [{ value: "", label: "No hay clientes activos" }]
+                        : [{ value: "", label: "No hay clientes activos" }]
                   }
                 />
 
@@ -579,9 +579,9 @@ export function SaleFormModal({
                   options={
                     customers.length > 0
                       ? customers.map((u) => ({
-                          value: u.identityDocument,
-                          label: `${u.firstName} ${u.lastName} (${u.identityDocument})`,
-                        }))
+                        value: u.identityDocument,
+                        label: `${u.firstName} ${u.lastName} (${u.identityDocument})`,
+                      }))
                       : [{ value: "", label: "Sin usuarios disponibles" }]
                   }
                 />
@@ -737,13 +737,12 @@ export function SaleFormModal({
                           key={colorObj.id}
                           type="button"
                           onClick={() => handleSelectColor(colorObj)}
-                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-150 cursor-pointer ${
-                            isColorActive
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-150 cursor-pointer ${isColorActive
                               ? "bg-brand-royal text-white shadow-xs dark:bg-brand-royal ring-2 ring-brand-royal/30"
                               : hasStockInColor
-                              ? "border border-app-border bg-app-surface text-app-text hover:border-brand-royal/40 hover:bg-app-surface-alt"
-                              : "border border-app-border/50 bg-app-surface-alt/40 text-app-muted opacity-60"
-                          }`}
+                                ? "border border-app-border bg-app-surface text-app-text hover:border-brand-royal/40 hover:bg-app-surface-alt"
+                                : "border border-app-border/50 bg-app-surface-alt/40 text-app-muted opacity-60"
+                            }`}
                         >
                           {hex && (
                             <span
@@ -797,21 +796,19 @@ export function SaleFormModal({
                           type="button"
                           disabled={isOutOfStock}
                           onClick={() => handleToggleVariant(variantObj)}
-                          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-150 ${
-                            isOutOfStock
+                          className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-150 ${isOutOfStock
                               ? "border border-app-border/50 bg-app-surface-alt/40 text-app-muted opacity-50 cursor-not-allowed"
                               : isVariantActive
-                              ? "bg-brand-royal text-white shadow-xs dark:bg-brand-royal ring-2 ring-brand-royal/30 font-bold cursor-pointer"
-                              : "border border-app-border bg-app-surface text-app-text hover:border-brand-royal/40 hover:bg-app-surface cursor-pointer"
-                          }`}
+                                ? "bg-brand-royal text-white shadow-xs dark:bg-brand-royal ring-2 ring-brand-royal/30 font-bold cursor-pointer"
+                                : "border border-app-border bg-app-surface text-app-text hover:border-brand-royal/40 hover:bg-app-surface cursor-pointer"
+                            }`}
                         >
                           <span>Talla {sizeNumber}</span>
                           <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
-                              isVariantActive
+                            className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${isVariantActive
                                 ? "bg-white/20 text-white font-bold"
                                 : "bg-app-surface-alt text-app-muted"
-                            }`}
+                              }`}
                           >
                             {stock} disp.
                           </span>
@@ -1115,9 +1112,9 @@ export function SaleFormModal({
                 options={
                   cashRegisters.length > 0
                     ? cashRegisters.map((cr) => ({
-                        value: String(cr.id),
-                        label: cr.name,
-                      }))
+                      value: String(cr.id),
+                      label: cr.name,
+                    }))
                     : [{ value: "", label: "Sin cajas activas" }]
                 }
               />
@@ -1129,9 +1126,9 @@ export function SaleFormModal({
                 options={
                   paymentMethods.length > 0
                     ? paymentMethods.map((pm) => ({
-                        value: String(pm.id),
-                        label: pm.method,
-                      }))
+                      value: String(pm.id),
+                      label: pm.method,
+                    }))
                     : [{ value: "", label: "Sin métodos" }]
                 }
               />

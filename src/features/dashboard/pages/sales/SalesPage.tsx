@@ -596,7 +596,7 @@ export default function SalesPage() {
         cashRegisters={cashRegisters}
         paymentMethods={paymentMethods}
         onAddPayment={handleAddPayment}
-        isSavingPayment={isSavingPayment}
+        isSubmittingPayment={isSavingPayment}
       />
 
       {/* Modal de Nueva Venta */}

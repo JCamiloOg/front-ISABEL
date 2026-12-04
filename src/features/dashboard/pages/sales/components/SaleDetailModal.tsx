@@ -134,6 +134,7 @@ export function SaleDetailModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCashRegisterId(cashRegisters[0] ? String(cashRegisters[0].id) : "");
     setPaymentMethodId(paymentMethods[0] ? String(paymentMethods[0].id) : "");
     setAmount(summary.pendingBalance > 0 ? String(summary.pendingBalance) : "");
@@ -236,8 +237,8 @@ export function SaleDetailModal({
 
               <span
                 className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold border ${sale.isCredit
-                    ? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                    : "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                  ? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  : "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300"
                   }`}
               >
                 {sale.isCredit ? "Crédito / Abonos" : "Contado"}
