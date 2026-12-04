@@ -6,14 +6,13 @@ import {
   faArrowRotateRight,
   faEye,
   faUser,
-  faBan,
 } from "@fortawesome/free-solid-svg-icons";
 import { isAxiosError } from "axios";
 
 import { Button } from "../../../../shared/components/Button";
 import { Select } from "../../../../shared/components/Inputs/Select";
 import Table, { type SortDirection } from "../../../../shared/components/Table";
-import { Toast, MySwal } from "../../../../shared/utils/alerts";
+import { Toast } from "../../../../shared/utils/alerts";
 import {
   addSalePayment,
   createSale,
@@ -27,6 +26,7 @@ import {
 } from "./services/salesServices";
 import { SaleDetailModal } from "./components/SaleDetailModal";
 import { SaleFormModal } from "./components/SaleFormModal";
+import { SaleStatusModal, type SaleStatus } from "./components/SaleStatusModal";
 
 export default function SalesPage() {
   const [sales, setSales] = useState<SalePayload[]>([]);
@@ -43,6 +43,11 @@ export default function SalesPage() {
 
   // Modal Nueva Venta
   const [isFormModalOpen, setIsFormModalOpen] = useState<boolean>(false);
+
+  // Modal Cambiar Estado
+  const [isStatusModalOpen, setIsStatusModalOpen] = useState<boolean>(false);
+  const [statusTargetSale, setStatusTargetSale] = useState<SalePayload | null>(null);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState<boolean>(false);
 
   // Filtros
   const [searchTerm, setSearchTerm] = useState<string>("");
@@ -186,44 +191,48 @@ export default function SalesPage() {
   };
 
   // ── PATCH /sales/status/:idSale ──
-  const handleCancelSale = (sale: SalePayload) => {
-    if (sale.status === "Cancelada") return;
+  const handleOpenStatusModal = (sale: SalePayload) => {
+    setStatusTargetSale(sale);
+    setIsStatusModalOpen(true);
+  };
 
-    MySwal.fire({
-      title: "¿Cancelar venta?",
-      text: `¿Seguro que deseas cancelar la factura #${sale.id.slice(0, 8).toUpperCase()}? Se reintegrará el stock al inventario.`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonText: "Sí, cancelar venta",
-      cancelButtonText: "Volver",
-    }).then(async (result) => {
-      if (result.isConfirmed) {
-        try {
-          const res = await updateStatusSale(sale.id, "Cancelada");
-          if (res.status === 200) {
-            Toast.fire({
-              icon: "success",
-              title: res.data?.message || "Estado de la venta actualizado exitosamente!",
-            });
-            fetchSales();
-          }
-        } catch (error) {
-          if (isAxiosError(error)) {
-            Toast.fire({
-              icon: "error",
-              title: error.response?.data?.message || "No se pudo cancelar la venta.",
-            });
-          }
-        }
+  const handleCloseStatusModal = () => {
+    setIsStatusModalOpen(false);
+    setStatusTargetSale(null);
+  };
+
+  const handleUpdateStatus = async (saleId: string, newStatus: SaleStatus) => {
+    try {
+      setIsUpdatingStatus(true);
+      const res = await updateStatusSale(saleId, newStatus);
+      if (res.status === 200 || res.status === 204) {
+        Toast.fire({
+          icon: "success",
+          title: "Estado actualizado",
+          text:
+            res.data?.message ||
+            `La venta #${saleId.slice(0, 8).toUpperCase()} ahora está ${newStatus}.`,
+        });
+        handleCloseStatusModal();
+        await fetchSales();
       }
-    });
+    } catch (error) {
+      if (isAxiosError(error)) {
+        Toast.fire({
+          icon: "error",
+          title: error.response?.data?.message || "Error al actualizar el estado.",
+          text: "Por favor, intenta nuevamente",
+        });
+      }
+    } finally {
+      setIsUpdatingStatus(false);
+    }
   };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchSales();
   }, [fetchSales]);
-
 
   const handleSort = (key: string) => {
     if (sortKey === key) {
@@ -334,7 +343,6 @@ export default function SalesPage() {
         </div>
       </div>
 
-
       {/* ─── Tabla Principal ─── */}
       <Table>
         <Table.Header
@@ -436,7 +444,7 @@ export default function SalesPage() {
               >
                 Estado
               </Table.SortableCell>
-              <th className="px-4 py-3 font-bold select-none text-center text-app-muted text-xs uppercase tracking-wider w-28">
+              <th className="px-4 py-3 font-bold select-none text-center text-app-muted text-xs uppercase tracking-wider w-24">
                 Acciones
               </th>
             </Table.Row>
@@ -501,10 +509,11 @@ export default function SalesPage() {
 
                     <Table.Cell className="text-center">
                       <span
-                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${row.isCredit
-                          ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                          : "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
-                          }`}
+                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                          row.isCredit
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            : "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                        }`}
                       >
                         {row.isCredit ? "Crédito" : "Contado"}
                       </span>
@@ -516,25 +525,36 @@ export default function SalesPage() {
                       </span>
                     </Table.Cell>
 
+                    {/* Estado clicable para abrir SaleStatusModal */}
                     <Table.Cell className="text-center">
-                      {row.status === "Entregada" && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                          <span className="size-1.5 rounded-full bg-emerald-500" />
-                          Entregada
-                        </span>
-                      )}
-                      {row.status === "Pendiente" && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-400">
-                          <span className="size-1.5 rounded-full bg-amber-500" />
-                          Pendiente
-                        </span>
-                      )}
-                      {row.status === "Cancelada" && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/25 bg-rose-500/10 px-3 py-1 text-xs font-bold text-rose-700 dark:text-rose-400">
-                          <span className="size-1.5 rounded-full bg-rose-500" />
-                          Cancelada
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenStatusModal(row);
+                        }}
+                        title="Haz clic para cambiar el estado"
+                        className="group inline-flex items-center gap-1.5 rounded-full outline-none transition-all duration-200 cursor-pointer hover:scale-105 active:scale-95"
+                      >
+                        {row.status === "Entregada" && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 group-hover:bg-emerald-500/20 group-hover:border-emerald-500/40 transition-colors">
+                            <span className="size-1.5 rounded-full bg-emerald-500" />
+                            Entregada
+                          </span>
+                        )}
+                        {row.status === "Pendiente" && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-400 group-hover:bg-amber-500/20 group-hover:border-amber-500/40 transition-colors">
+                            <span className="size-1.5 rounded-full bg-amber-500" />
+                            Pendiente
+                          </span>
+                        )}
+                        {row.status === "Cancelada" && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/25 bg-rose-500/10 px-3 py-1 text-xs font-bold text-rose-700 dark:text-rose-400 group-hover:bg-rose-500/20 group-hover:border-rose-500/40 transition-colors">
+                            <span className="size-1.5 rounded-full bg-rose-500" />
+                            Cancelada
+                          </span>
+                        )}
+                      </button>
                     </Table.Cell>
 
                     <Table.Cell rounded="right" className="text-center">
@@ -549,18 +569,6 @@ export default function SalesPage() {
                           }}
                           title="Ver Factura / Abonar"
                         />
-                        {row.status !== "Cancelada" && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon={faBan}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleCancelSale(row);
-                            }}
-                            title="Cancelar Venta"
-                          />
-                        )}
                       </div>
                     </Table.Cell>
                   </Table.Row>
@@ -595,6 +603,7 @@ export default function SalesPage() {
         isLoading={isLoadingDetail}
         cashRegisters={cashRegisters}
         paymentMethods={paymentMethods}
+        defaultSellerId={defaultSellerId}
         onAddPayment={handleAddPayment}
         isSubmittingPayment={isSavingPayment}
       />
@@ -609,8 +618,15 @@ export default function SalesPage() {
         onSubmit={handleCreateSale}
         isLoading={isSaving}
       />
+
+      {/* Modal de Cambio de Estado */}
+      <SaleStatusModal
+        isOpen={isStatusModalOpen}
+        onClose={handleCloseStatusModal}
+        sale={statusTargetSale}
+        onUpdateStatus={handleUpdateStatus}
+        isLoading={isUpdatingStatus}
+      />
     </div>
   );
 }
-
-
