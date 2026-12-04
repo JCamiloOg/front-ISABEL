@@ -6,14 +6,13 @@ import {
   faArrowRotateRight,
   faEye,
   faUser,
-  faBan,
 } from "@fortawesome/free-solid-svg-icons";
 import { isAxiosError } from "axios";
 
 import { Button } from "../../../../shared/components/Button";
 import { Select } from "../../../../shared/components/Inputs/Select";
 import Table, { type SortDirection } from "../../../../shared/components/Table";
-import { Toast, MySwal } from "../../../../shared/utils/alerts";
+import { Toast } from "../../../../shared/utils/alerts";
 import {
   addSalePayment,
   createSale,
@@ -191,7 +190,7 @@ export default function SalesPage() {
     }
   };
 
-  // ── PATCH /sales/status/:idSale (desde Modal de Estado) ──
+  // ── PATCH /sales/status/:idSale ──
   const handleOpenStatusModal = (sale: SalePayload) => {
     setStatusTargetSale(sale);
     setIsStatusModalOpen(true);
@@ -228,40 +227,6 @@ export default function SalesPage() {
     } finally {
       setIsUpdatingStatus(false);
     }
-  };
-
-  // ── PATCH /sales/status/:idSale (Cancelación rápida desde botón de fila) ──
-  const handleCancelSale = (sale: SalePayload) => {
-    if (sale.status === "Cancelada") return;
-
-    MySwal.fire({
-      title: "¿Cancelar venta?",
-      text: `¿Seguro que deseas cancelar la factura #${sale.id.slice(0, 8).toUpperCase()}? Se reintegrará el stock al inventario.`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonText: "Sí, cancelar venta",
-      cancelButtonText: "Volver",
-    }).then(async (result) => {
-      if (result.isConfirmed) {
-        try {
-          const res = await updateStatusSale(sale.id, "Cancelada");
-          if (res.status === 200) {
-            Toast.fire({
-              icon: "success",
-              title: res.data?.message || "Estado de la venta actualizado exitosamente!",
-            });
-            fetchSales();
-          }
-        } catch (error) {
-          if (isAxiosError(error)) {
-            Toast.fire({
-              icon: "error",
-              title: error.response?.data?.message || "No se pudo cancelar la venta.",
-            });
-          }
-        }
-      }
-    });
   };
 
   useEffect(() => {
@@ -479,7 +444,7 @@ export default function SalesPage() {
               >
                 Estado
               </Table.SortableCell>
-              <th className="px-4 py-3 font-bold select-none text-center text-app-muted text-xs uppercase tracking-wider w-28">
+              <th className="px-4 py-3 font-bold select-none text-center text-app-muted text-xs uppercase tracking-wider w-24">
                 Acciones
               </th>
             </Table.Row>
@@ -544,10 +509,11 @@ export default function SalesPage() {
 
                     <Table.Cell className="text-center">
                       <span
-                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${row.isCredit
+                        className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                          row.isCredit
                             ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                             : "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
-                          }`}
+                        }`}
                       >
                         {row.isCredit ? "Crédito" : "Contado"}
                       </span>
@@ -603,18 +569,6 @@ export default function SalesPage() {
                           }}
                           title="Ver Factura / Abonar"
                         />
-                        {row.status !== "Cancelada" && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            icon={faBan}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleCancelSale(row);
-                            }}
-                            title="Cancelar Venta"
-                          />
-                        )}
                       </div>
                     </Table.Cell>
                   </Table.Row>
