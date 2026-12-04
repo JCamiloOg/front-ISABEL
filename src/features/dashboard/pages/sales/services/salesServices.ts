@@ -46,11 +46,13 @@ export interface SaleDetailItem {
     };
     productColor?: {
       image?: string | null;
+      colorImages?: { image: string }[];
       color?: { id: number; name: string; hex: string };
       product?: {
         id: number;
         sku?: string | null;
         name: string;
+        image?: string | null;
         gender?: string;
       };
     };
